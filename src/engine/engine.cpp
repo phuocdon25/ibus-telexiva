@@ -128,6 +128,22 @@ void Engine::drain_queue() {
 }
 
 bool Engine::handle(const Key& key) {
+    // Nhấn Ctrl/Alt/Super khi đang có nháp: chốt nháp NGAY LÚC ĐÓ, trước khi phím tắt (Ctrl+A…)
+    // tới. Nếu chốt cùng lúc với phím tắt, chữ chốt và phím tắt đi hai đường khác nhau và có
+    // thể tới ứng dụng sai thứ tự: Ctrl+A chọn hết rồi chữ chốt thay vùng chọn -> không xóa hết.
+    if (!key.release && key.kind == Key::Kind::Modifier && !preedit_raw_.empty()) {
+        switch (key.keyval) {
+            case 0xffe3: case 0xffe4:  // Control_L/R
+            case 0xffe9: case 0xffea:  // Alt_L/R
+            case 0xffeb: case 0xffec:  // Super_L/R
+            case 0xffe7: case 0xffe8:  // Meta_L/R
+                commit_preedit(true);
+                log("modifier -> commit preedit");
+                break;
+            default:
+                break;
+        }
+    }
     if (key.release || key.kind == Key::Kind::Modifier) {
         return false;
     }

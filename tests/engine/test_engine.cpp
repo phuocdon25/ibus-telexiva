@@ -427,3 +427,23 @@ TEST_CASE("Engine: ô đổi từ textarea sang ProseMirror khi bắt đầu gõ
     s.type("chaof ");
     CHECK(s.text() == "Xin chào ");
 }
+
+TEST_CASE("Engine: nhấn Ctrl khi đang có nháp thì chốt ngay, trước Ctrl+A", "[engine][preedit]") {
+    EngineConfig cfg;
+    cfg.strategy = Strategy::Preedit;
+    Session s(cfg);
+    s.type("xin chaof banj");
+    CHECK(s.host.preedit == "bạn");
+    Key ctrl;
+    ctrl.kind = Key::Kind::Modifier;
+    ctrl.keyval = 0xffe3;  // Control_L nhấn xuống
+    s.engine.process_key(ctrl);
+    CHECK(s.host.preedit.empty());         // nháp đã chốt trước khi phím A tới
+    CHECK(s.text() == "xin chào bạn");
+    Key a;
+    a.kind = Key::Kind::Letter;
+    a.ch = U'a';
+    a.shortcut = true;                     // Ctrl+A: không chèn gì, không chốt lần nữa
+    CHECK_FALSE(s.engine.process_key(a));
+    CHECK(s.text() == "xin chào bạn");
+}
