@@ -72,10 +72,23 @@ Strategy Engine::effective_strategy() const {
     if (preedit_mode_) {
         return Strategy::Preedit;
     }
-    if (purpose_ == Purpose::Terminal) {
-        return Strategy::ForwardKeys;
+    // Ô không đọc được chữ quanh con trỏ (terminal…): dùng nháp. Không dùng Backspace giả (S3):
+    // trên GNOME Wayland phím forward không tới ứng dụng, chỉ sinh chữ lặp (log: 35 lần).
+    if (purpose_ == Purpose::Terminal || !has_surrounding_) {
+        return Strategy::Preedit;
     }
-    return has_surrounding_ ? Strategy::Surrounding : Strategy::ForwardKeys;
+    return Strategy::Surrounding;
+}
+
+Strategy Engine::current_strategy() const {
+    if (!preedit_raw_.empty()) {
+        return Strategy::Preedit;  // đang có nháp: viết tiếp vào nháp
+    }
+    if (!composer_.raw().empty() && !preedit_mode_) {
+        // Từ đã bắt đầu theo S2 (chữ đã nằm trong ứng dụng): giữ S2 tới hết từ.
+        return config_.strategy == Strategy::ForwardKeys ? Strategy::ForwardKeys : Strategy::Surrounding;
+    }
+    return effective_strategy();
 }
 
 // ---------------------------------------------------------------------------
@@ -145,9 +158,10 @@ bool Engine::handle(const Key& key) {
         }
     }
 
-    if (effective_strategy() == Strategy::Preedit) {
+    if (current_strategy() == Strategy::Preedit) {
         return process_preedit(key);
     }
+    const Strategy strategy = current_strategy();
 
     if (!is_letter) {
         if (key.kind == Key::Kind::Escape && config_.escape_restores_raw && !composer_.raw().empty() &&
@@ -155,7 +169,7 @@ bool Engine::handle(const Key& key) {
             // Esc khi đang gõ: engine đoán sai -> khôi phục chuỗi phím gốc (tét -> tes).
             const std::u32string old = composer_.shown();
             const EditAction a = composer_.restore_raw();
-            if (a.kind == EditAction::Kind::Replace && apply_edit(old, a)) {
+            if (a.kind == EditAction::Kind::Replace && apply_edit(old, a, strategy)) {
                 log("escape -> restore raw");
                 return true;  // nuốt Esc: lần bấm này dùng để khôi phục, không đóng hộp thoại
             }
@@ -169,7 +183,7 @@ bool Engine::handle(const Key& key) {
             std::u32string finished = old;
             if (r.fix.kind == EditAction::Kind::Replace) {
                 log(c == U'@' ? "email_local_part -> restore raw" : "finalize restore");
-                if (apply_edit(old, r.fix)) {
+                if (apply_edit(old, r.fix, strategy)) {
                     finished = old.substr(0, old.size() - std::min(r.fix.delete_count, old.size())) +
                                utf8_to_u32(r.fix.insert);
                 }
@@ -229,7 +243,7 @@ bool Engine::handle(const Key& key) {
         }
         return false;
     }
-    if (apply_edit(old, a)) {
+    if (apply_edit(old, a, strategy)) {
         return true;
     }
     // Guard chặn: không chắc nội dung ô nhập. Phần còn lại của từ đi thẳng.
@@ -323,12 +337,11 @@ void Engine::reset_word(const char* why) {
 // Thực hiện một lần sửa (S2 / S3)
 // ---------------------------------------------------------------------------
 
-bool Engine::apply_edit(const std::u32string& old, const EditAction& action) {
+bool Engine::apply_edit(const std::u32string& old, const EditAction& action, Strategy strategy) {
     const std::u32string ins = utf8_to_u32(action.insert);
     std::size_t n_del = action.delete_count;
     const std::size_t p = old.size() - std::min(n_del, old.size());
     const std::u32string now = old.substr(0, p) + ins;
-    const Strategy strategy = effective_strategy();
 
     if (n_del && strategy == Strategy::Surrounding) {
         const bool confirmed = wait_confirm();
@@ -532,14 +545,9 @@ void Engine::check_pending_verify() {
         return;
     }
     // Chữ engine chèn vẫn ở đó nhưng phần trước sai (taoạo, gống…): ô không đáng tin với S2.
+    // Chỉ ô hiện tại, tới khi đổi focus. (Đã bỏ việc ghi nhớ theo "dấu vân tay" purpose/hints:
+    // hints=64/65 là của hầu hết ô Chrome, nên một lần hỏng đã kéo cả web sang nháp.)
     preedit_mode_ = true;
-    // Học dấu vân tay, trừ thanh địa chỉ (đã có cách sửa hai bước) và dấu vân tay phổ biến
-    // (purpose=0, hints=0) để không kéo mọi ô sang nháp.
-    if (config_.learn_unreliable_fields && purpose_ != Purpose::Url && hints_ != 0) {
-        unreliable_fields_.insert({static_cast<int>(purpose_), hints_});
-        log("learned unreliable field purpose=" + std::to_string(static_cast<int>(purpose_)) +
-            " hints=" + std::to_string(hints_));
-    }
     log(std::string("s2_unreliable kind=") + (either(pv.broken) ? "ignored" : "mismatch") +
         " -> preedit purpose=" + std::to_string(static_cast<int>(purpose_)) + " hints=" + std::to_string(hints_));
     reset_word("s2_unreliable");
@@ -621,7 +629,6 @@ void Engine::focus_in(const std::string& client) {
     preedit_shown_.clear();
     pending_.reset();
     last_word_fresh_ = false;
-    apply_learned_field();
     log(fmt("focus_in surrounding=%.0f purpose=%.0f hints=%.0f", has_surrounding_ ? 1 : 0,
             static_cast<double>(purpose_), static_cast<double>(hints_)));
 }
@@ -643,7 +650,6 @@ void Engine::set_capabilities(bool surrounding_text) { has_surrounding_ = surrou
 void Engine::set_content_type(Purpose purpose, std::uint32_t hints) {
     purpose_ = purpose;
     hints_ = hints;
-    apply_learned_field();
 }
 
 bool Engine::is_english_word(const std::u32string& word) const {
@@ -656,14 +662,6 @@ bool Engine::is_english_word(const std::u32string& word) const {
         c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
     }
     return config_.telex.english->contains(lower);
-}
-
-void Engine::apply_learned_field() {
-    if (!preedit_mode_ && unreliable_fields_.count({static_cast<int>(purpose_), hints_}) != 0) {
-        preedit_mode_ = true;  // ô này từng làm hỏng lệnh sửa: dùng nháp ngay từ đầu
-        log("learned field -> preedit purpose=" + std::to_string(static_cast<int>(purpose_)) +
-            " hints=" + std::to_string(hints_));
-    }
 }
 
 }  // namespace telexiva

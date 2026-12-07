@@ -358,27 +358,22 @@ TEST_CASE("Engine: Space rồi Backspace rồi phím dấu, khi ô nhập chưa 
     CHECK(s.text() == "hóc ");
 }
 
-TEST_CASE("Engine: học dấu vân tay ô không đáng tin (ChatGPT) -> lần sau dùng nháp ngay", "[engine][learn]") {
+TEST_CASE("Engine: ô không đọc được chữ quanh con trỏ (terminal) dùng nháp, không Backspace giả",
+          "[engine][strategy]") {
     Session s;
-    s.host.ignore_delete = true;
-    s.engine.set_content_type(Purpose::FreeForm, 65);
-    s.type("taoj vaanx ");
-    CHECK(s.engine.preedit_mode());
-    // Mở lại ô có cùng dấu vân tay: không còn sai từ đầu tiên.
-    s.host.buf.clear();
-    s.engine.focus_in("test");
-    s.engine.set_content_type(Purpose::FreeForm, 65);
-    CHECK(s.engine.preedit_mode());
-    s.type("taoj ");
-    CHECK(s.text() == "tạo ");
+    s.engine.set_capabilities(false);
+    s.type("vieejt ");
+    CHECK(s.text() == "việt ");   // S3 trước đây: "vieêjt"-kiểu chữ lặp
 }
 
-TEST_CASE("Engine: không học dấu vân tay phổ biến (0/0) và thanh địa chỉ", "[engine][learn]") {
+TEST_CASE("Engine: Chrome báo nhầm mất surrounding giữa từ: vẫn giữ S2 cho từ đó", "[engine][strategy]") {
     Session s;
-    s.host.ignore_delete = true;
-    s.engine.set_content_type(Purpose::FreeForm, 0);
-    s.type("taoj vaanx ");
-    s.engine.focus_in("test");
-    s.engine.set_content_type(Purpose::FreeForm, 0);
-    CHECK_FALSE(s.engine.preedit_mode());
+    s.type("vie");
+    s.engine.set_capabilities(false);  // tín hiệu nhiễu (ô ảo "fake" của IBus)
+    s.engine.set_capabilities(true);
+    s.engine.set_capabilities(false);
+    s.type("ejt");
+    s.engine.set_capabilities(true);
+    s.type(" ");
+    CHECK(s.text() == "việt ");
 }

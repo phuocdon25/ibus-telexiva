@@ -45,7 +45,7 @@ Context độc lập; không commit trùng (guard + kiểm tra sau khi sửa); E
 
 ## 7. Tương thích — 🟡
 
-**Mới (2026-11-25), ChatGPT/Gemini:** kiểm tra lần sửa trước ngay trước lần sửa sau (khi ô đã xác nhận) để chuyển sang nháp sớm hơn; ghi nhớ "dấu vân tay" (purpose, hints) của ô đã làm hỏng lệnh sửa (trừ thanh địa chỉ và 0/0) → lần sau vào lại dùng nháp ngay, không sai từ đầu tiên. Tắt bằng `learn = off`.
+**ChatGPT/Gemini:** kiểm tra lần sửa trước ngay trước lần sửa sau (khi ô đã xác nhận) để chuyển sang nháp sớm. **Đã bỏ (2026-12-07)** việc ghi nhớ "dấu vân tay" (purpose, hints): log 2 tuần cho thấy hints=64/65 là của hầu hết ô Chrome, nên một lần hỏng kéo cả web sang nháp (831 lần). Ô không đọc được surrounding text dùng nháp thay cho Backspace giả (35 lần sinh chữ lặp); từ đã bắt đầu theo S2 giữ S2 tới hết từ.
 
 
 ✅ input/textarea/contenteditable, controlled input, ô tiền tệ, omnibox, VS Code, GTK. ❌ Terminal (ngoài phạm vi theo quyết định của người dùng), Qt/Firefox chưa thử. Regression BUG-001/002/003 có test.
