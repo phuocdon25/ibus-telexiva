@@ -22,6 +22,10 @@
 
 #include "telexiva/engine.hpp"
 
+#ifdef TELEXIVA_HAVE_ATSPI
+#include <atspi/atspi.h>
+#endif
+
 namespace {
 
 constexpr const char* kEngineName = "telexiva";
@@ -247,6 +251,17 @@ struct TelexivaEngine {
     telexiva::Engine* impl;
 };
 
+// Engine của ô đang focus (GNOME: thường chỉ một) và loại ô AT-SPI báo gần nhất.
+static TelexivaEngine* g_active_engine = nullptr;
+static telexiva::FieldKind g_field_kind = telexiva::FieldKind::Unknown;
+
+static void activate_engine(TelexivaEngine* self) {
+    g_active_engine = self;
+    if (self->impl != nullptr) {
+        self->impl->set_field_kind(g_field_kind);  // sự kiện AT-SPI có thể đến trước IBus focus_in
+    }
+}
+
 struct TelexivaEngineClass {
     IBusEngineClass parent;
 };
@@ -262,6 +277,9 @@ static void telexiva_engine_init(TelexivaEngine* self) {
 
 static void telexiva_engine_destroy(IBusObject* object) {
     TelexivaEngine* self = TELEXIVA_ENGINE(object);
+    if (g_active_engine == self) {
+        g_active_engine = nullptr;
+    }
     delete self->impl;
     self->impl = nullptr;
     delete self->host;
@@ -276,6 +294,7 @@ static gboolean telexiva_engine_process_key_event(IBusEngine* engine, guint keyv
 
 static void telexiva_engine_focus_in(IBusEngine* engine) {
     TelexivaEngine* self = TELEXIVA_ENGINE(engine);
+    activate_engine(self);
     // IBus chỉ gửi surrounding text khi engine đã hỏi ít nhất một lần.
     ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
     self->impl->focus_in("?");
@@ -283,6 +302,7 @@ static void telexiva_engine_focus_in(IBusEngine* engine) {
 
 static void telexiva_engine_focus_in_id(IBusEngine* engine, const gchar* /*object_path*/, const gchar* client) {
     TelexivaEngine* self = TELEXIVA_ENGINE(engine);
+    activate_engine(self);
     ibus_engine_get_surrounding_text(engine, nullptr, nullptr, nullptr);
     self->impl->focus_in(client != nullptr ? client : "-");
 }
@@ -329,6 +349,80 @@ static void telexiva_engine_class_init(TelexivaEngineClass* klass) {
 }
 
 // ---------------------------------------------------------------------------
+// Phân loại ô qua hệ thống trợ năng (AT-SPI)
+// ---------------------------------------------------------------------------
+//
+// IBus không cho biết ô đang gõ là input/textarea hay ô soạn thảo nâng cao (contenteditable).
+// AT-SPI thì có: mỗi khi focus đổi, đọc thẻ HTML ("tag") của ô và báo cho engine.
+// Chỉ đọc thuộc tính của ô, không đọc nội dung chữ.
+
+namespace {
+
+#ifdef TELEXIVA_HAVE_ATSPI
+
+void report_field_kind(telexiva::FieldKind kind) {
+    g_field_kind = kind;
+    if (g_active_engine != nullptr && g_active_engine->impl != nullptr) {
+        g_active_engine->impl->set_field_kind(kind);
+    }
+}
+
+void on_a11y_event(AtspiEvent* event, void* /*user_data*/) {
+    AtspiAccessible* src = event->source;
+    const bool window_change = g_str_has_prefix(event->type, "window:");
+    if (window_change) {
+        report_field_kind(telexiva::FieldKind::Unknown);  // đổi cửa sổ: chưa biết ô nào
+    } else if (event->detail1 == 1 && src != nullptr) {
+        AtspiStateSet* states = atspi_accessible_get_state_set(src);
+        const bool editable = states != nullptr && atspi_state_set_contains(states, ATSPI_STATE_EDITABLE);
+        if (states != nullptr) {
+            g_object_unref(states);
+        }
+        if (!editable) {
+            report_field_kind(telexiva::FieldKind::Unknown);
+        } else {
+            GError* error = nullptr;
+            GHashTable* attrs = atspi_accessible_get_attributes(src, &error);
+            std::string tag;
+            if (attrs != nullptr) {
+                if (const auto* v = static_cast<const char*>(g_hash_table_lookup(attrs, "tag")); v != nullptr) {
+                    tag = v;
+                }
+                g_hash_table_unref(attrs);
+            }
+            if (error != nullptr) {
+                g_error_free(error);
+            }
+            report_field_kind(telexiva::classify_field(tag));
+        }
+    }
+    g_boxed_free(ATSPI_TYPE_EVENT, event);
+}
+
+void start_field_classifier() {
+    const int rc = atspi_init();
+    if (rc > 1) {
+        file_log().write("a11y: không kết nối được AT-SPI (rc=" + std::to_string(rc) + "), bỏ qua phân loại ô");
+        return;
+    }
+    atspi_set_timeout(250, 2000);  // không để một ứng dụng chậm làm treo bộ gõ
+    AtspiEventListener* listener = atspi_event_listener_new(on_a11y_event, nullptr, nullptr);
+    GError* error = nullptr;
+    const bool ok = atspi_event_listener_register(listener, "object:state-changed:focused", &error) &&
+                    atspi_event_listener_register(listener, "window:activate", &error);
+    if (error != nullptr) {
+        file_log().write(std::string("a11y: đăng ký sự kiện lỗi: ") + error->message);
+        g_error_free(error);
+    }
+    file_log().write(std::string("a11y: phân loại ô ") + (ok ? "BẬT" : "TẮT"));
+}
+#else
+void start_field_classifier() { file_log().write("a11y: build không có libatspi, không phân loại ô"); }
+#endif
+
+}  // namespace
+
+// ---------------------------------------------------------------------------
 // main
 // ---------------------------------------------------------------------------
 
@@ -351,6 +445,7 @@ void on_disconnected(IBusBus* /*bus*/, gpointer /*data*/) { ibus_quit(); }
 int main(int argc, char** argv) {
     const bool launched_by_ibus = argc > 1 && std::string(argv[1]) == "--ibus";
     ibus_init();
+    start_field_classifier();
     IBusBus* bus = ibus_bus_new();
     if (!ibus_bus_is_connected(bus)) {
         std::fprintf(stderr, "Không kết nối được IBus daemon\n");

@@ -390,3 +390,35 @@ TEST_CASE("Engine: phím dấu ngay sau chữ đi thẳng, ô chưa kịp cập 
     CHECK(s.text() == "đáp ");
     CHECK_FALSE(s.engine.preedit_mode());  // ô bình thường không bị chuyển sang nháp
 }
+
+TEST_CASE("classify_field: dữ liệu đo thật (2026-12-07)", "[engine][field]") {
+    // tag đọc qua AT-SPI khi click vào từng ô.
+    CHECK(classify_field("") == FieldKind::Plain);          // thanh địa chỉ (OmniboxViewViews)
+    CHECK(classify_field("input") == FieldKind::Plain);     // ô nhập trên trang
+    CHECK(classify_field("textarea") == FieldKind::Plain);  // ChatGPT lúc vừa mở, Gemini lúc đầu
+    CHECK(classify_field("div") == FieldKind::Rich);        // ProseMirror (ChatGPT), Quill (Gemini),
+                                                            // chat YouTube, tiptap, Facebook
+}
+
+TEST_CASE("Engine: ô soạn thảo nâng cao dùng nháp, ô thường giữ không nháp", "[engine][field]") {
+    Session rich;
+    rich.host.ignore_delete = true;          // như ChatGPT: bỏ qua lệnh xóa
+    rich.engine.set_field_kind(FieldKind::Rich);
+    rich.type("mowis taoj ");
+    CHECK(rich.text() == "mới tạo ");         // không còn sai từ đầu tiên
+    Session plain;
+    plain.engine.set_field_kind(FieldKind::Plain);
+    plain.type("mowis ");
+    CHECK(plain.text() == "mới ");
+    CHECK(plain.host.preedit.empty());
+}
+
+TEST_CASE("Engine: ô đổi từ textarea sang ProseMirror khi bắt đầu gõ (ChatGPT)", "[engine][field]") {
+    Session s;
+    s.engine.set_field_kind(FieldKind::Plain);  // textarea lúc vừa mở trang
+    s.type("Xin ");
+    s.host.ignore_delete = true;                // trang thay bằng ô soạn thảo nâng cao
+    s.engine.set_field_kind(FieldKind::Rich);
+    s.type("chaof ");
+    CHECK(s.text() == "Xin chào ");
+}

@@ -19,6 +19,7 @@
 #include <optional>
 #include <set>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "telexiva/composer.hpp"
@@ -70,6 +71,17 @@ struct Key {
 
 enum class Purpose { FreeForm, Password, Pin, Terminal, Url, Other };
 
+// Loại ô đang được focus, đọc qua hệ thống trợ năng (AT-SPI), độc lập với IBus.
+//   Plain: input/textarea, ô giao diện của ứng dụng (thanh địa chỉ…) -> S2 an toàn.
+//   Rich:  ô soạn thảo nâng cao (contenteditable: ProseMirror/ChatGPT, Quill/Gemini,
+//          chat YouTube…) -> hay bỏ qua/làm sai lệnh xóa -> dùng nháp ở riêng ô đó.
+//   Unknown: không đọc được -> giữ S2 như cũ.
+enum class FieldKind { Unknown, Plain, Rich };
+
+// Phân loại từ thuộc tính trợ năng của ô (thẻ HTML "tag"). Đo trên máy người dùng
+// (docs/findings/2026-12-07-field-classification.md).
+FieldKind classify_field(std::string_view tag);
+
 class Engine {
 public:
     Engine(Host& host, EngineConfig config);
@@ -84,6 +96,9 @@ public:
     void set_content_type(Purpose purpose, std::uint32_t hints);
     // Ô nhập vừa gửi surrounding text mới (= xác nhận lần sửa trước).
     void on_surrounding_changed();
+    // Hệ thống trợ năng báo loại ô vừa được focus.
+    void set_field_kind(FieldKind kind);
+    [[nodiscard]] FieldKind field_kind() const { return field_kind_; }
 
     [[nodiscard]] bool preedit_mode() const { return preedit_mode_; }
     [[nodiscard]] Strategy effective_strategy() const;
@@ -138,6 +153,7 @@ private:
     std::deque<Key> queue_;
 
     bool preedit_mode_ = false;  // ô này bỏ qua / làm sai lệnh xóa -> dùng nháp
+    FieldKind field_kind_ = FieldKind::Unknown;
     std::u32string last_word_;     // từ vừa gõ xong (để Backspace xóa dấu cách là sửa tiếp được)
     bool last_word_fresh_ = false;
     std::string preedit_raw_;

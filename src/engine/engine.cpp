@@ -69,8 +69,8 @@ Strategy Engine::effective_strategy() const {
     if (config_.strategy != Strategy::Auto) {
         return config_.strategy;
     }
-    if (preedit_mode_) {
-        return Strategy::Preedit;
+    if (preedit_mode_ || field_kind_ == FieldKind::Rich) {
+        return Strategy::Preedit;  // ô soạn thảo nâng cao: dùng nháp ở riêng ô này
     }
     // Ô không đọc được chữ quanh con trỏ (terminal…): dùng nháp. Không dùng Backspace giả (S3):
     // trên GNOME Wayland phím forward không tới ứng dụng, chỉ sinh chữ lặp (log: 35 lần).
@@ -665,6 +665,28 @@ void Engine::reset() {
 }
 
 void Engine::set_capabilities(bool surrounding_text) { has_surrounding_ = surrounding_text; }
+
+FieldKind classify_field(std::string_view tag) {
+    if (tag.empty() || tag == "input" || tag == "textarea") {
+        return FieldKind::Plain;  // ô nhập thường, hoặc ô giao diện của ứng dụng (không có thẻ HTML)
+    }
+    return FieldKind::Rich;  // contenteditable trên div/p/span…
+}
+
+void Engine::set_field_kind(FieldKind kind) {
+    if (kind == field_kind_) {
+        return;
+    }
+    // Đổi loại ô giữa chừng (ChatGPT đổi textarea -> ProseMirror khi bắt đầu gõ): chốt nháp
+    // đang có, bỏ từ đang gõ để từ kế tiếp dùng đúng cách.
+    if (!preedit_raw_.empty()) {
+        commit_preedit(true);
+    }
+    reset_word("field_kind");
+    field_kind_ = kind;
+    log(std::string("field_kind ") +
+        (kind == FieldKind::Rich ? "rich -> preedit" : kind == FieldKind::Plain ? "plain -> s2" : "unknown"));
+}
 
 void Engine::set_content_type(Purpose purpose, std::uint32_t hints) {
     purpose_ = purpose;

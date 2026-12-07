@@ -13,7 +13,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            cmake ninja-build g++ pkg-config catch2 libibus-1.0-dev libglib2.0-dev \
+            cmake ninja-build g++ pkg-config catch2 libibus-1.0-dev libglib2.0-dev libatspi2.0-dev \
             python3 python3-gi gir1.2-ibus-1.0 wamerican
       - name: Test prototype (Python)
         run: python3 -m unittest discover -s prototype -v
