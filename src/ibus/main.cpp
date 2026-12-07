@@ -378,22 +378,25 @@ void on_a11y_event(AtspiEvent* event, void* /*user_data*/) {
         if (states != nullptr) {
             g_object_unref(states);
         }
-        if (!editable) {
-            report_field_kind(telexiva::FieldKind::Unknown);
-        } else {
+        // Phần tử không gõ được (khung trang, nút…) cũng nhận focus thoáng qua ngay sau khi click
+        // vào ô: bỏ qua, giữ loại ô đã biết (trước đây đặt lại "unknown" sau ~0,3 giây).
+        if (editable) {
             GError* error = nullptr;
             GHashTable* attrs = atspi_accessible_get_attributes(src, &error);
-            std::string tag;
+            auto attr = [&](const char* key) {
+                const auto* v = attrs != nullptr ? static_cast<const char*>(g_hash_table_lookup(attrs, key)) : nullptr;
+                return std::string(v != nullptr ? v : "");
+            };
+            const std::string tag = attr("tag");
+            const std::string id = attr("id");
+            const std::string cls = attr("class");
             if (attrs != nullptr) {
-                if (const auto* v = static_cast<const char*>(g_hash_table_lookup(attrs, "tag")); v != nullptr) {
-                    tag = v;
-                }
                 g_hash_table_unref(attrs);
             }
             if (error != nullptr) {
                 g_error_free(error);
             }
-            report_field_kind(telexiva::classify_field(tag));
+            report_field_kind(telexiva::classify_field(tag, id, cls));
         }
     }
     g_boxed_free(ATSPI_TYPE_EVENT, event);

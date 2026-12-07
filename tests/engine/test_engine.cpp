@@ -398,6 +398,11 @@ TEST_CASE("classify_field: dữ liệu đo thật (2026-12-07)", "[engine][field
     CHECK(classify_field("textarea") == FieldKind::Plain);  // ChatGPT lúc vừa mở, Gemini lúc đầu
     CHECK(classify_field("div") == FieldKind::Rich);        // ProseMirror (ChatGPT), Quill (Gemini),
                                                             // chat YouTube, tiptap, Facebook
+    // Ô textarea "tạm" sẽ bị thay bằng ô soạn thảo nâng cao khi bắt đầu gõ: Rich ngay từ đầu.
+    CHECK(classify_field("textarea", "pending-home-input", "block w-full") == FieldKind::Rich);  // ChatGPT
+    CHECK(classify_field("textarea", "", "gds-body-l") == FieldKind::Rich);                      // Gemini
+    CHECK(classify_field("textarea", "static-composer-input", "") == FieldKind::Rich);
+    CHECK(classify_field("textarea", "comment", "form-control") == FieldKind::Plain);            // textarea thường
 }
 
 TEST_CASE("Engine: ô soạn thảo nâng cao dùng nháp, ô thường giữ không nháp", "[engine][field]") {

@@ -666,7 +666,23 @@ void Engine::reset() {
 
 void Engine::set_capabilities(bool surrounding_text) { has_surrounding_ = surrounding_text; }
 
-FieldKind classify_field(std::string_view tag) {
+FieldKind classify_field(std::string_view tag, std::string_view id, std::string_view cls) {
+    // Ô textarea "tạm" lúc trang vừa mở; trang thay bằng ô soạn thảo nâng cao ngay khi bắt đầu
+    // gõ, nhanh hơn sự kiện trợ năng báo về (log 2026-12-07). Coi là Rich ngay từ phím đầu.
+    static constexpr std::string_view kSwapIds[] = {"pending-home-input",     // ChatGPT
+                                                    "prompt-textarea",        // ChatGPT (bản cũ)
+                                                    "static-composer-input"};
+    static constexpr std::string_view kSwapClasses[] = {"gds-body-l"};      // Gemini
+    for (std::string_view x : kSwapIds) {
+        if (id == x) {
+            return FieldKind::Rich;
+        }
+    }
+    for (std::string_view x : kSwapClasses) {
+        if (cls.find(x) != std::string_view::npos) {
+            return FieldKind::Rich;
+        }
+    }
     if (tag.empty() || tag == "input" || tag == "textarea") {
         return FieldKind::Plain;  // ô nhập thường, hoặc ô giao diện của ứng dụng (không có thẻ HTML)
     }

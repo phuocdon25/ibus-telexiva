@@ -80,7 +80,9 @@ enum class FieldKind { Unknown, Plain, Rich };
 
 // Phân loại từ thuộc tính trợ năng của ô (thẻ HTML "tag"). Đo trên máy người dùng
 // (docs/findings/2026-12-07-field-classification.md).
-FieldKind classify_field(std::string_view tag);
+// id/cls: thuộc tính id, class của ô (để nhận ra ô "tạm" mà trang sẽ thay bằng ô soạn thảo
+// nâng cao ngay khi bắt đầu gõ: ChatGPT, Gemini).
+FieldKind classify_field(std::string_view tag, std::string_view id = {}, std::string_view cls = {});
 
 class Engine {
 public:
