@@ -26,3 +26,11 @@ Người dùng báo: gõ trên web sai liên tục, không ghi lại được t�
 ## Giới hạn của việc đọc log
 
 Log không chứa chữ nên không biết từng từ sai ra sao; `content_changed` (32) và 5 lần `s2_unreliable kind=mismatch` chưa rõ là lỗi thật hay phát hiện nhầm.
+
+## Bổ sung: "đáp" ra "đapáp" (người dùng báo, cùng ngày)
+
+Log lúc 17:07:22: `delete_byte_mismatch` → `replace del=2` → `s2_unreliable kind=ignored`. Gõ nhanh `ddaps`: `s` đến khi ô chưa ghi nhận chữ `p` vừa đi thẳng, nên bản sao của Mutter vẫn là `đa`. Engine đoán số byte, đoán sai, nên Chrome bỏ lệnh xóa. Hậu quả phụ: ô bình thường bị kết luận "không đáng tin" và chuyển sang nháp.
+
+Sửa: chữ đi thẳng (và dấu cách, dấu câu) cũng đánh dấu "đang chờ ô cập nhật", nên lần sửa sau đợi bản sao mới (thường 5–10 ms). Lần sửa nào engine phải đoán (chưa xác nhận, byte không khớp, bản sao lạ) mà hỏng thì không chuyển ô sang nháp. Test `[race]` tái hiện đúng `đapáp` trước khi sửa.
+
+Trong log 2 tuần: 51 lần phải bù byte, 4 lần không khớp; 5/45 lần hỏng đi ngay sau một lần đoán. 40 lần hỏng còn lại chưa rõ nguyên nhân.

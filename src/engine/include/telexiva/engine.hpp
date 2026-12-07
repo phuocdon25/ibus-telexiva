@@ -96,6 +96,7 @@ private:
         std::u32string expect, broken, ins;
         int tries = 3;
         double gap_ms = 0;
+        bool risky = false;  // lần sửa dựa trên bản sao chữ chưa chắc mới: hỏng thì không kết luận về ô
     };
 
     bool handle(const Key& key);
@@ -133,6 +134,7 @@ private:
     std::optional<double> awaiting_confirm_;
     double last_edit_at_ = -1e9;
     bool waiting_ = false;
+    bool edit_risky_ = false;  // lần sửa hiện tại phải đoán (chưa xác nhận / số byte không khớp)
     std::deque<Key> queue_;
 
     bool preedit_mode_ = false;  // ô này bỏ qua / làm sai lệnh xóa -> dùng nháp

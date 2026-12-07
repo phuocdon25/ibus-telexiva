@@ -377,3 +377,16 @@ TEST_CASE("Engine: Chrome báo nhầm mất surrounding giữa từ: vẫn giữ
     s.type(" ");
     CHECK(s.text() == "việt ");
 }
+
+TEST_CASE("Engine: phím dấu ngay sau chữ đi thẳng, ô chưa kịp cập nhật (đapáp)", "[engine][race]") {
+    Session s;
+    s.host.stale_mode = true;
+    s.type("dda");
+    s.engine.on_surrounding_changed();  // lần sửa dd -> đ đã được xác nhận (log: confirm_ms=5.9)
+    s.type("p");                    // ô nhận "p" nhưng bản sao của Mutter vẫn là "đa"
+    s.stale_next = true;            // phím s đến khi bản sao chưa cập nhật
+    s.host.deliver_on_wait = true;  // cập nhật đến nếu engine chịu đợi
+    s.type("s ");
+    CHECK(s.text() == "đáp ");
+    CHECK_FALSE(s.engine.preedit_mode());  // ô bình thường không bị chuyển sang nháp
+}

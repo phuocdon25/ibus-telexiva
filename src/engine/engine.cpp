@@ -188,6 +188,9 @@ bool Engine::handle(const Key& key) {
                                utf8_to_u32(r.fix.insert);
                 }
             }
+            if (c != 0 && !awaiting_confirm_) {
+                awaiting_confirm_ = host_.now_ms();  // ký tự này đi thẳng vào ô
+            }
             // Nhớ từ vừa xong nếu kết thúc bằng một ký tự in được (dấu cách, dấu câu).
             last_word_ = finished;
             last_word_fresh_ = had_word && c != 0 && c != U'@' && !finished.empty();
@@ -236,6 +239,11 @@ bool Engine::handle(const Key& key) {
     }
     if (a.kind == EditAction::Kind::PassThrough) {
         note_shown(old, composer_.shown());
+        // Ô nhập sắp nhận chữ này: lần sửa kế tiếp phải đợi ô cập nhật xong (gõ nhanh
+        // "ddaps": s đến khi ô chưa ghi nhận p -> tính sai số byte -> "đapáp").
+        if (!awaiting_confirm_) {
+            awaiting_confirm_ = host_.now_ms();
+        }
         if (pending_ && !composer_.frozen()) {
             pending_->expect.push_back(key.ch);
             pending_->broken.push_back(key.ch);
@@ -338,6 +346,7 @@ void Engine::reset_word(const char* why) {
 // ---------------------------------------------------------------------------
 
 bool Engine::apply_edit(const std::u32string& old, const EditAction& action, Strategy strategy) {
+    edit_risky_ = false;
     const std::u32string ins = utf8_to_u32(action.insert);
     std::size_t n_del = action.delete_count;
     const std::size_t p = old.size() - std::min(n_del, old.size());
@@ -345,6 +354,7 @@ bool Engine::apply_edit(const std::u32string& old, const EditAction& action, Str
 
     if (n_del && strategy == Strategy::Surrounding) {
         const bool confirmed = wait_confirm();
+        edit_risky_ = !confirmed;
         // Kiểm tra lần sửa trước ngay bây giờ (không đợi phím sau): nếu ô làm hỏng nó thì
         // chuyển sang nháp trước khi làm hỏng thêm (ChatGPT khi gõ nhanh). Chỉ khi ô nhập đã
         // xác nhận: nếu chưa, bản sao chữ có thể còn cũ và kết luận sẽ sai.
@@ -391,7 +401,7 @@ bool Engine::apply_edit(const std::u32string& old, const EditAction& action, Str
     note_shown(old, now);
     if (strategy == Strategy::Surrounding && n_del) {
         const double t = host_.now_ms();
-        pending_ = PendingVerify{now, old + ins, ins, 3, t - last_edit_at_};
+        pending_ = PendingVerify{now, old + ins, ins, 3, t - last_edit_at_, edit_risky_};
         last_edit_at_ = t;
         awaiting_confirm_ = t;
     }
@@ -460,6 +470,7 @@ unsigned Engine::mutter_safe_delete_count(const std::u32string& to_delete) {
     }
     if (std::none_of(recent_.begin(), recent_.end(),
                      [&](const std::u32string& r) { return !r.empty() && ends_with(view, r); })) {
+        edit_risky_ = true;
         return fallback;  // không nhận ra bản sao
     }
     const std::size_t want = utf8_size(to_delete);
@@ -476,6 +487,7 @@ unsigned Engine::mutter_safe_delete_count(const std::u32string& to_delete) {
         }
     }
     log("delete_byte_mismatch");
+    edit_risky_ = true;
     return fallback;
 }
 
@@ -545,6 +557,13 @@ void Engine::check_pending_verify() {
         return;
     }
     // Chữ engine chèn vẫn ở đó nhưng phần trước sai (taoạo, gống…): ô không đáng tin với S2.
+    if (pv.risky) {
+        // Lần sửa đó engine phải đoán (bản sao chữ chưa mới): lỗi do engine, không phải do ô.
+        // Không chuyển cả ô sang nháp (trước đây: một lần gõ nhanh đẩy ô bình thường sang nháp).
+        log("s2_failed_after_guess (keep S2)");
+        reset_word("s2_failed_guess");
+        return;
+    }
     // Chỉ ô hiện tại, tới khi đổi focus. (Đã bỏ việc ghi nhớ theo "dấu vân tay" purpose/hints:
     // hints=64/65 là của hầu hết ô Chrome, nên một lần hỏng đã kéo cả web sang nháp.)
     preedit_mode_ = true;
